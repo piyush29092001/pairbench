@@ -17,10 +17,11 @@ When you generate a Node project, include a package.json with a "start" script, 
 Example for "Hello": {"text": "Hi! What are we building today?"}`;
 
 // Google retires model names over time, so try a few in order and remember the first that works.
+// gemini-3.5-flash measured ~20s for a small project; newer models were slower (>60s).
 const candidates = [ ...new Set([
     process.env.GEMINI_MODEL,
-    'gemini-flash-latest',
     'gemini-3.5-flash',
+    'gemini-flash-latest',
     'gemini-3.8-flash',
 ].filter(Boolean)) ];
 

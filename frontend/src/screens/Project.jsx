@@ -75,7 +75,7 @@ const Project = () => {
             .catch(err => alive && setLoadError(errorMessage(err, 'Could not open this project.')))
 
         const socket = initializeSocket(projectId)
-        socket.on('connect', () => setConnected(true))
+        socket.on('connect', () => { setConnected(true); setAiTyping(false) })
         socket.on('disconnect', () => setConnected(false))
         socket.on('connect_error', () => setConnected(false))
         receiveMessage('ai-typing', setAiTyping)

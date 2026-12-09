@@ -1,7 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 
 const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_AI_KEY || 'missing' });
-const TIMEOUT_MS = 45000;
+const TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS) || 120000;
 
 const SYSTEM_PROMPT = `You are a senior full-stack developer helping a small team inside a shared coding room.
 Write modular, readable code with short helpful comments, handle errors and edge cases, and keep earlier code working when you change it.
@@ -35,12 +35,20 @@ const callModel = async (model, prompt) => {
             systemInstruction: SYSTEM_PROMPT,
             responseMimeType: 'application/json',
             temperature: 0.4,
+            // Gemini 3 "thinks" before answering; keep it light so replies come back in seconds.
+            ...(model.startsWith('gemini-3') ? { thinkingConfig: { thinkingLevel: 'low' } } : {}),
         },
     });
-    const timeout = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('503 timed out waiting for the model')), TIMEOUT_MS));
-    const response = await Promise.race([ request, timeout ]);
-    return response.text;
+    let timer;
+    const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('TIMEOUT: the model took too long')), TIMEOUT_MS);
+    });
+    try {
+        const response = await Promise.race([ request, timeout ]);
+        return response.text;
+    } finally {
+        clearTimeout(timer);
+    }
 };
 
 const isMissingModel = (err) => !/API_KEY_INVALID|API key not valid/i.test(err?.message || '') && /404|not found|no longer available|not supported|NOT_FOUND|INVALID_ARGUMENT/i.test(err?.message || '');
@@ -71,6 +79,7 @@ export const generateResult = async (prompt) => {
             } catch (err) {
                 lastError = err;
                 console.log(`AI error (${name}, try ${attempt + 1}):`, err.message);
+                if (/TIMEOUT/.test(err.message)) break; // don't wait twice on the same slow model
                 if (isBusy(err) && attempt < 2) {
                     await wait(1500 * (attempt + 1));
                     continue;
@@ -78,7 +87,7 @@ export const generateResult = async (prompt) => {
                 break;
             }
         }
-        if (!isMissingModel(lastError) && !isBusy(lastError)) break;
+        if (!isMissingModel(lastError) && !isBusy(lastError) && !/TIMEOUT/.test(lastError?.message)) break;
     }
     return JSON.stringify({ text: `Sorry, I couldn't answer that one. Please try again in a moment. (${readable(lastError).slice(0, 160)})` });
 };

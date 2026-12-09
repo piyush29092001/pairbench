@@ -1,0 +1,25 @@
+# Render blueprint for the Pairbench API (Express + Socket.io).
+# Vercel serverless functions can't hold WebSocket connections, so the API runs here.
+services:
+  - type: web
+    name: pairbench-api
+    runtime: node
+    rootDir: backend
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: CLIENT_URL
+        sync: false
+      - key: GOOGLE_AI_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash

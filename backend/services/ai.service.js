@@ -1,6 +1,7 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenAI } from "@google/genai";
 
-const genAI = new GoogleGenerativeAI(process.env.GOOGLE_AI_KEY || '');
+const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_AI_KEY || 'missing' });
+const TIMEOUT_MS = 45000;
 
 const SYSTEM_PROMPT = `You are a senior full-stack developer helping a small team inside a shared coding room.
 Write modular, readable code with short helpful comments, handle errors and edge cases, and keep earlier code working when you change it.
@@ -25,13 +26,30 @@ const candidates = [ ...new Set([
 
 let workingModel = null;
 
-const modelFor = (name) => genAI.getGenerativeModel({
-    model: name,
-    generationConfig: { responseMimeType: "application/json", temperature: 0.4 },
-    systemInstruction: SYSTEM_PROMPT,
-});
+// One call with a hard timeout so a stuck request never leaves the room waiting forever.
+const callModel = async (model, prompt) => {
+    const request = ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+            systemInstruction: SYSTEM_PROMPT,
+            responseMimeType: 'application/json',
+            temperature: 0.4,
+        },
+    });
+    const timeout = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('503 timed out waiting for the model')), TIMEOUT_MS));
+    const response = await Promise.race([ request, timeout ]);
+    return response.text;
+};
 
-const isMissingModel = (err) => /404|not found|no longer available|not supported/i.test(err?.message || '');
+const isMissingModel = (err) => !/API_KEY_INVALID|API key not valid/i.test(err?.message || '') && /404|not found|no longer available|not supported|NOT_FOUND|INVALID_ARGUMENT/i.test(err?.message || '');
+
+// Pull the readable part out of Google's JSON error bodies.
+const readable = (err) => {
+    const msg = err?.message || 'unknown error';
+    try { return JSON.parse(msg).error?.message || msg; } catch { return msg; }
+};
 const isBusy = (err) => /429|500|503|overloaded|unavailable|resource exhausted|deadline/i.test(err?.message || '');
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
@@ -46,8 +64,7 @@ export const generateResult = async (prompt) => {
         // Retry a busy model twice with a short backoff before moving on.
         for (let attempt = 0; attempt < 3; attempt++) {
             try {
-                const result = await modelFor(name).generateContent(prompt);
-                const raw = result.response.text();
+                const raw = await callModel(name, prompt);
                 JSON.parse(raw); // make sure it is valid JSON before broadcasting
                 workingModel = name;
                 return raw;
@@ -63,5 +80,5 @@ export const generateResult = async (prompt) => {
         }
         if (!isMissingModel(lastError) && !isBusy(lastError)) break;
     }
-    return JSON.stringify({ text: `Sorry, I couldn't answer that one. Please try again in a moment. (${(lastError?.message || 'unknown error').slice(0, 160)})` });
+    return JSON.stringify({ text: `Sorry, I couldn't answer that one. Please try again in a moment. (${readable(lastError).slice(0, 160)})` });
 };

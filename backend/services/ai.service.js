@@ -1,7 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 
 const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_AI_KEY || 'missing' });
-const TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS) || 120000;
+const TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS) || 60000;
 
 const SYSTEM_PROMPT = `You are a senior full-stack developer helping a small team inside a shared coding room.
 Write modular, readable code with short helpful comments, handle errors and edge cases, and keep earlier code working when you change it.
@@ -19,9 +19,9 @@ Example for "Hello": {"text": "Hi! What are we building today?"}`;
 // Google retires model names over time, so try a few in order and remember the first that works.
 const candidates = [ ...new Set([
     process.env.GEMINI_MODEL,
-    'gemini-3.8-flash',
     'gemini-flash-latest',
     'gemini-3.5-flash',
+    'gemini-3.8-flash',
 ].filter(Boolean)) ];
 
 let workingModel = null;
@@ -73,9 +73,9 @@ export const generateResult = async (prompt) => {
         for (let attempt = 0; attempt < 3; attempt++) {
             try {
                 const raw = await callModel(name, prompt);
-                JSON.parse(raw); // make sure it is valid JSON before broadcasting
+                const parsed = JSON.parse(raw); // make sure it is valid JSON before broadcasting
                 workingModel = name;
-                return raw;
+                return JSON.stringify({ ...parsed, model: name });
             } catch (err) {
                 lastError = err;
                 console.log(`AI error (${name}, try ${attempt + 1}):`, err.message);

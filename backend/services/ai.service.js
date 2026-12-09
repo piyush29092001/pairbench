@@ -32,6 +32,8 @@ const modelFor = (name) => genAI.getGenerativeModel({
 });
 
 const isMissingModel = (err) => /404|not found|no longer available|not supported/i.test(err?.message || '');
+const isBusy = (err) => /429|500|503|overloaded|unavailable|resource exhausted|deadline/i.test(err?.message || '');
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
 // Always returns a JSON string with at least a "text" field.
 export const generateResult = async (prompt) => {
@@ -41,17 +43,25 @@ export const generateResult = async (prompt) => {
     const order = workingModel ? [ workingModel, ...candidates.filter(m => m !== workingModel) ] : candidates;
     let lastError;
     for (const name of order) {
-        try {
-            const result = await modelFor(name).generateContent(prompt);
-            const raw = result.response.text();
-            JSON.parse(raw); // make sure it is valid JSON before broadcasting
-            workingModel = name;
-            return raw;
-        } catch (err) {
-            lastError = err;
-            console.log(`AI error (${name}):`, err.message);
-            if (!isMissingModel(err)) break;
+        // Retry a busy model twice with a short backoff before moving on.
+        for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+                const result = await modelFor(name).generateContent(prompt);
+                const raw = result.response.text();
+                JSON.parse(raw); // make sure it is valid JSON before broadcasting
+                workingModel = name;
+                return raw;
+            } catch (err) {
+                lastError = err;
+                console.log(`AI error (${name}, try ${attempt + 1}):`, err.message);
+                if (isBusy(err) && attempt < 2) {
+                    await wait(1500 * (attempt + 1));
+                    continue;
+                }
+                break;
+            }
         }
+        if (!isMissingModel(lastError) && !isBusy(lastError)) break;
     }
-    return JSON.stringify({ text: `Sorry, I couldn't answer that one. (${(lastError?.message || 'unknown error').slice(0, 160)})` });
+    return JSON.stringify({ text: `Sorry, I couldn't answer that one. Please try again in a moment. (${(lastError?.message || 'unknown error').slice(0, 160)})` });
 };

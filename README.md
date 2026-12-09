@@ -46,7 +46,7 @@ npm run dev               # http://localhost:5173
 | `JWT_EXPIRES_IN` | token lifetime, default `7d` |
 | `CLIENT_URL` | allowed frontend origin(s), comma separated |
 | `GOOGLE_AI_KEY` | Gemini API key |
-| `GEMINI_MODEL` | default `gemini-2.5-flash` |
+| `GEMINI_MODEL` | default `gemini-3.8-flash` |
 | `REDIS_URL` | optional; token revocation store |
 
 | frontend | |

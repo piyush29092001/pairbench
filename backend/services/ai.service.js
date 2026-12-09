@@ -15,27 +15,43 @@ When you generate a Node project, include a package.json with a "start" script, 
 
 Example for "Hello": {"text": "Hi! What are we building today?"}`;
 
-const model = genAI.getGenerativeModel({
-    model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-    generationConfig: {
-        responseMimeType: "application/json",
-        temperature: 0.4,
-    },
+// Google retires model names over time, so try a few in order and remember the first that works.
+const candidates = [ ...new Set([
+    process.env.GEMINI_MODEL,
+    'gemini-3.8-flash',
+    'gemini-flash-latest',
+    'gemini-3.5-flash',
+].filter(Boolean)) ];
+
+let workingModel = null;
+
+const modelFor = (name) => genAI.getGenerativeModel({
+    model: name,
+    generationConfig: { responseMimeType: "application/json", temperature: 0.4 },
     systemInstruction: SYSTEM_PROMPT,
 });
+
+const isMissingModel = (err) => /404|not found|no longer available|not supported/i.test(err?.message || '');
 
 // Always returns a JSON string with at least a "text" field.
 export const generateResult = async (prompt) => {
     if (!process.env.GOOGLE_AI_KEY) {
         return JSON.stringify({ text: "The assistant isn't configured yet. Add `GOOGLE_AI_KEY` to the server environment." });
     }
-    try {
-        const result = await model.generateContent(prompt);
-        const raw = result.response.text();
-        JSON.parse(raw); // make sure it is valid JSON before broadcasting
-        return raw;
-    } catch (err) {
-        console.log('AI error:', err.message);
-        return JSON.stringify({ text: `Sorry, I couldn't answer that one. (${err.message.slice(0, 160)})` });
+    const order = workingModel ? [ workingModel, ...candidates.filter(m => m !== workingModel) ] : candidates;
+    let lastError;
+    for (const name of order) {
+        try {
+            const result = await modelFor(name).generateContent(prompt);
+            const raw = result.response.text();
+            JSON.parse(raw); // make sure it is valid JSON before broadcasting
+            workingModel = name;
+            return raw;
+        } catch (err) {
+            lastError = err;
+            console.log(`AI error (${name}):`, err.message);
+            if (!isMissingModel(err)) break;
+        }
     }
+    return JSON.stringify({ text: `Sorry, I couldn't answer that one. (${(lastError?.message || 'unknown error').slice(0, 160)})` });
 };
